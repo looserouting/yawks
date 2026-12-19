@@ -12,6 +12,7 @@ import config from '../../config.js';
 const router = Router();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const jsonBody = express.json({ limit: '256kb' });
 
 // Admin Auth Middleware
 const adminAuth = (req, res, next) => {
@@ -31,37 +32,51 @@ router.use((req, res, next) => {
     next();
 });
 
-// WKD
-// eslint-disable-next-line no-useless-escape
-router.get('/\.well-known/openpgpkey/:domain/hu/:hash', wkdController.getPublicKey);
-// eslint-disable-next-line no-useless-escape
-router.get('/\.well-known/openpgpkey/:domain/submission-address', wkdController.getSubmissionAddress);
-// eslint-disable-next-line no-useless-escape
-router.get('/\.well-known/openpgpkey/:domain/hu/policy', wkdController.getPolicy);
+// WKD metadata (must be registered before the generic /hu/:hash route)
+router.get('/.well-known/openpgpkey/:domain/submission-address', wkdController.getSubmissionAddress);
+router.get('/.well-known/openpgpkey/:domain/hu/policy', wkdController.getPolicy);
 
 // Direct Discovery Fallback (no domain in path)
-// eslint-disable-next-line no-useless-escape
-router.get('/\.well-known/openpgpkey/hu/:hash', (req, res, next) => {
-    // If domain is not in path, we try to use the hostname
-    req.params.domain = req.hostname;
-    wkdController.getPublicKey(req, res, next);
+router.get('/.well-known/openpgpkey/hu/:hash', (req, res, next) => {
+    const allowedDomains = (config.domains || []).map(domain => String(domain).toLowerCase());
+    const hostname = String(req.hostname || '').toLowerCase();
+    let domain = null;
+
+    if (allowedDomains.includes(hostname)) {
+        domain = hostname;
+    } else if (hostname.startsWith('openpgpkey.')) {
+        const candidate = hostname.slice('openpgpkey.'.length);
+        if (allowedDomains.includes(candidate)) domain = candidate;
+    } else if (allowedDomains.length === 1) {
+        domain = allowedDomains[0];
+    }
+
+    if (!domain) {
+        return res.status(404).send('Key not found');
+    }
+
+    req.params.domain = domain;
+    return wkdController.getPublicKey(req, res, next);
 });
 
-// WKS
-// User clicks on confirmation link 
-router.get('/api/:token', wksController.publishKey);
+// WKD key lookup
+router.get('/.well-known/openpgpkey/:domain/hu/:hash', wkdController.getPublicKey);
 
 // Public Config
 router.get('/api/config/info', configController.getPublicConfig);
 
-// Key Submission
-router.post('/api/key/submit', express.json(), wksController.submitKey);
-
-// Search
+// Search (must be registered before /api/:token)
 router.get('/api/search', searchController.searchKeys);
 
+// WKS
+// User clicks on confirmation link
+router.get('/api/:token', wksController.publishKey);
+
+// Key Submission
+router.post('/api/key/submit', jsonBody, wksController.submitKey);
+
 // Admin Revocation
-router.post('/api/admin/revoke', express.json(), adminAuth, revocationController.revokeKey);
+router.post('/api/admin/revoke', jsonBody, adminAuth, revocationController.revokeKey);
 
 // Keyserver
 // to be continued...

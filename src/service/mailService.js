@@ -1,9 +1,6 @@
-
 import nodemailer from 'nodemailer';
 import config from '../config.js';
 import { logger } from './logger.js';
-import fs from 'fs';
-import { openpgpEncrypt } from 'nodemailer-openpgp';
 
 const transporter = (config.mail === 'sendmail') ? nodemailer.createTransport({
     sendmail: true,
@@ -22,10 +19,11 @@ const transporter = (config.mail === 'sendmail') ? nodemailer.createTransport({
 /**
  * Sends a validation email with a link to activate the PGP key.
  */
-export async function sendValidationEmail(email, token) {
-    const defaultDomain = config.domains[0];
-    const validationLink = `https://${defaultDomain}/api/${token}`;
-    
+export async function sendValidationEmail(email, token, domain) {
+    const defaultDomain = (config.domains && config.domains[0]) || domain;
+    const baseUrl = String(config.public_url || `https://${domain || defaultDomain}`).replace(/\/+$/, '');
+    const validationLink = `${baseUrl}/api/${token}`;
+
     const mailOptions = {
         to: email,
         subject: 'Validation Required for Your OpenPGP Key',
@@ -35,18 +33,6 @@ export async function sendValidationEmail(email, token) {
     };
 
     try {
-        // If a submission key is configured, sign/encrypt the mail if possible
-        // Note: For simple validation links, plain text is often preferred for compatibility,
-        // but we can add PGP encryption here if the user's public key is known.
-        
-        if (fs.existsSync(config.submission_key_path)) {
-            const armoredKey = fs.readFileSync(config.submission_key_path, 'utf8');
-            transporter.use('stream', openpgpEncrypt({
-                privateKeyArmored: armoredKey,
-                passphrase: config.submission_key_passphrase
-            }));
-        }
-
         await transporter.sendMail(mailOptions);
         logger.info(`Validation email sent to ${email}`);
     } catch (err) {

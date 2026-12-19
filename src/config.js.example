@@ -11,19 +11,22 @@ export default {
     smtp_authpass: 'password',
 
     // --- Key Management ---
+    // Server key: its public key is published to browsers to encrypt
+    // revocation certificates; its private key decrypts them for admin revocations.
+    // Back this key up. Without it, stored revocation certificates cannot
+    // be decrypted and keys can no longer be revoked.
     submission_key_path: './submission.key',
     submission_key_passphrase: '', 
 
     // --- Domain & WKD ---
     domains: ['your.domain'],
     directory: './wkd_data',
+    // Public base URL used in validation emails (optional, defaults to https://<email-domain>)
+    // public_url: 'https://keys.your.domain',
+    // How long validation links stay valid (hours)
+    validation_token_ttl_hours: 24,
 
     // --- Corporate & Privacy ---
-    // Key authorized to revoke user keys (fingerprint is derived automatically)
-    corporate_revocation_key_path: './corporate-revocation.key',
-    corporate_revocation_key_passphrase: '',
-    enforce_revoker: true,
-    
     // Token for admin routes
     admin_api_key: 'change-this-secret',
     

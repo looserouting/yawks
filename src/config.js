@@ -11,7 +11,10 @@ export default {
     smtp_authpass: 'password',
 
     // --- Key Management ---
-    // Key used for signing validation emails and identifying the server
+    // Server key: its public key is published to browsers to encrypt
+    // revocation certificates; its private key decrypts them for admin revocations.
+    // Back this key up. Without it, stored revocation certificates cannot
+    // be decrypted and keys can no longer be revoked.
     submission_key_path: './submission.key',
     submission_key_passphrase: '', 
 
@@ -20,11 +23,6 @@ export default {
     directory: './wkd_data', // Root directory for WKD files
 
     // --- Corporate & Privacy ---
-    // Key authorized to revoke user keys (fingerprint is derived automatically)
-    corporate_revocation_key_path: './corporate-revocation.key',
-    corporate_revocation_key_passphrase: '',
-    enforce_revoker: true,
-    
     admin_api_key: 'admin-secret-123',
     
     enable_padding: true,

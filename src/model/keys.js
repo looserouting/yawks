@@ -1,25 +1,17 @@
-/*
-        fingerprint: { type: DataTypes.STRING(40), allowNull: false, unique: true },
-        email: { type: DataTypes.STRING, allowNull: false,}
-        wkdHash: { type: DataTypes.STRING, allowNull: false },
-        domain: { type: DataTypes.STRING, allowNull: false },
-        key: { type: DataTypes.STRING, allowNull: false },
-        status: { type: DataTypes.ENUM('pending','published'), defaultValue: 'pending'},
-        activation_date: { type: DataTypes.DATE, allowNull: true, },
-        token: { type: DataTypes.STRING(32), allowNull: false, unique: true }
-*/
-
-import {DataTypes} from 'sequelize';
+import { DataTypes } from 'sequelize';
 
 const defineKeys = (sequelize) => {
-    const Keys = sequelize.define('Keys', 
-    {
+    const Keys = sequelize.define('Keys', {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true
+        },
         email: {
             type: DataTypes.STRING,
-            allowNull: false,
+            allowNull: false
         },
         wkdHash: {
-            primaryKey: true,
             type: DataTypes.STRING,
             allowNull: false
         },
@@ -28,27 +20,51 @@ const defineKeys = (sequelize) => {
             allowNull: false
         },
         publickey: {
-            type: DataTypes.STRING,
+            type: DataTypes.TEXT,
             allowNull: false
         },
+        encrypted_revocation_certificate: {
+            type: DataTypes.TEXT,
+            allowNull: true
+        },
         status: {
-            type: DataTypes.ENUM('pending','published', 'revoked'),
-            allowNull: false
+            type: DataTypes.ENUM('pending', 'published', 'revoked'),
+            allowNull: false,
+            defaultValue: 'pending'
         },
         fingerprint: {
             type: DataTypes.STRING,
             allowNull: false
         },
         keycreationtime: {
-            primaryKey: true,
             type: DataTypes.DATE,
             allowNull: false
         },
+        activation_date: {
+            type: DataTypes.DATE,
+            allowNull: true
+        },
+        revoked_at: {
+            type: DataTypes.DATE,
+            allowNull: true
+        }
+    }, {
+        indexes: [
+            {
+                unique: true,
+                fields: ['domain', 'wkdHash']
+            }
+        ]
     });
 
     const Request = sequelize.define('Request', {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true
+        },
         token: {
-            type: DataTypes.STRING(32),
+            type: DataTypes.STRING(64),
             allowNull: false,
             unique: true
         },
@@ -56,13 +72,42 @@ const defineKeys = (sequelize) => {
             type: DataTypes.STRING,
             allowNull: false
         },
-        status: {
-            type: DataTypes.ENUM('pending', 'approved', 'rejected', 'revoked'),
-            defaultValue: 'pending'
-        },
-        requested_key_id: {
-            type: DataTypes.STRING, // wkdHash
+        domain: {
+            type: DataTypes.STRING,
             allowNull: false
+        },
+        wkdHash: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        publickey: {
+            type: DataTypes.TEXT,
+            allowNull: false
+        },
+        encrypted_revocation_certificate: {
+            type: DataTypes.TEXT,
+            allowNull: true
+        },
+        fingerprint: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        keycreationtime: {
+            type: DataTypes.DATE,
+            allowNull: false
+        },
+        status: {
+            type: DataTypes.ENUM('pending', 'approved', 'rejected', 'revoked', 'expired'),
+            defaultValue: 'pending',
+            allowNull: false
+        },
+        expires_at: {
+            type: DataTypes.DATE,
+            allowNull: false
+        },
+        processed_at: {
+            type: DataTypes.DATE,
+            allowNull: true
         }
     });
 

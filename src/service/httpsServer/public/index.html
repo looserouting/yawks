@@ -19,14 +19,13 @@
                 <div style="font-size: 1.5rem">🛡️</div>
                 <p>
                     <strong>Datenschutz-Garantie:</strong> Alle Operationen finden lokal in Ihrem Browser statt. 
-                    Ihr privater Schlüssel wird niemals an den Server übertragen.
+                    Ihr privater Schlüssel wird niemals an den Server übertragen. Das Widerrufszertifikat wird mit dem öffentlichen Schlüssel des Servers verschlüsselt übermittelt.
                 </p>
             </div>
 
             <div class="tabs">
                 <button class="tab-btn active" id="tab-search" onclick="showTab('search')">Mitarbeiter Suche</button>
                 <button class="tab-btn" id="tab-generate" onclick="showTab('generate')">Neu Erstellen</button>
-                <button class="tab-btn" id="tab-upload" onclick="showTab('upload')">Hochladen</button>
             </div>
 
             <div id="generateSection" style="display: none">
@@ -37,7 +36,7 @@
                     </div>
                     <div class="form-group">
                         <label for="email">Geschäftliche E-Mail</label>
-                        <input type="email" id="email" required placeholder="max@positron-it.de">
+                        <input type="email" id="email" required placeholder="max@ihre-domain.de">
                     </div>
                     <div class="form-group">
                         <label for="passphrase">Passphrase (Sicherheit für Ihren Key)</label>
@@ -49,9 +48,9 @@
 
             <div id="searchSection">
                 <div class="form-group">
-                    <label for="searchInput">E-Mail oder Name des Kollegen</label>
+                    <label for="searchInput">E-Mail oder Fingerabdruck</label>
                     <div style="display: flex; gap: 1rem">
-                        <input type="text" id="searchInput" placeholder="E-Mail oder Name des Kollegen..." style="flex: 1; padding: 18px 24px; font-size: 1.1rem;">
+                        <input type="text" id="searchInput" placeholder="E-Mail oder Fingerabdruck..." style="flex: 1; padding: 18px 24px; font-size: 1.1rem;">
                         <button id="searchBtn" class="btn btn-primary" style="width: auto; padding: 0 32px;">Suchen</button>
                     </div>
                 </div>
@@ -67,48 +66,29 @@
                 </div>
                 <div id="adminControls" style="margin-top: 2rem">
                     <h4>Schlüssel verwalten (Widerruf)</h4>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        Der Widerruf verwendet das beim Erstellen verschlüsselt hinterlegte Widerrufszertifikat. Der Server entschlüsselt es mit seinem konfigurierten Schlüssel.
+                    </p>
                     <div class="form-group" style="margin-top: 1rem">
                         <label for="revokeEmail">E-Mail des zu widerrufenden Nutzers</label>
                         <input type="email" id="revokeEmail" placeholder="kollege@domain.de">
-                    </div>
-                    <div class="form-group">
-                        <label for="adminPrivKey">Ihr Admin Private Key (Revoker Key)</label>
-                        <textarea id="adminPrivKey" placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label for="adminPassphrase">Admin Key Passphrase</label>
-                        <input type="password" id="adminPassphrase">
                     </div>
                     <button id="revokeBtn" class="btn btn-primary" style="background: var(--error)">Key offiziell widerrufen</button>
                 </div>
             </div>
 
-            <div id="uploadSection" style="display: none;">
-                <form id="uploadForm">
-                    <div class="form-group">
-                        <label for="existingKey">Öffentlicher oder Privater Schlüssel (Armored)</label>
-                        <textarea id="existingKey" class="key-textarea" style="width:100%; height:150px; background:rgba(0,0,0,0.2); border:1px solid var(--border-color); border-radius:12px; color:white; padding:10px;" placeholder="-----BEGIN PGP MESSAGE----- ..."></textarea>
-                    </div>
-                    <div class="form-group" id="uploadPassphraseGroup">
-                        <label for="uploadPassphrase">Passphrase (zum Re-Signieren mit Revoker)</label>
-                        <input type="password" id="uploadPassphrase" placeholder="Passphrase Ihres Schlüssels">
-                    </div>
-                    <button type="submit" id="uploadBtn">Key aktualisieren & registrieren</button>
-                </form>
-            </div>
-
             <div id="infoSection" style="display: none">
                 <h4>System-Konfiguration</h4>
                 <div class="key-box" style="margin-top: 1rem">
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px;">Zentraler Revoker Fingerprint</div>
-                    <code id="infoRevoker" style="word-break: break-all; color: var(--primary-color)"></code>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px;">YAWKS Server Key (Fingerprint)</div>
+                    <code id="infoServerKey" style="word-break: break-all; color: var(--primary-color)"></code>
                 </div>
                 <div class="key-box" style="margin-top: 1rem">
                     <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px;">Unterstützte Domains</div>
                     <div id="infoDomains" style="font-weight: 600"></div>
                 </div>
                 <div style="margin-top: 2rem">
-                    <a href="/.well-known/openpgpkey/positron-it.de/hu/policy" target="_blank" class="btn" style="width: auto; padding: 8px 16px;">WKD Policy Datei öffnen</a>
+                    <a href="#" id="policyLink" target="_blank" class="btn" style="width: auto; padding: 8px 16px;">WKD Policy Datei öffnen</a>
                 </div>
             </div>
 
@@ -117,7 +97,7 @@
             <div class="results" id="results">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                     <h3 style="margin:0">Ihre Schlüssel</h3>
-                    <div class="status-badge active">Revoker Aktiviert</div>
+                    <div class="status-badge active">Lokal erstellt</div>
                 </div>
                 
                 <div class="key-box">
@@ -133,9 +113,7 @@
                 </div>
 
                 <div style="margin-top: 30px; text-align: center;">
-                    <p style="font-size: 0.875rem; color: var(--success);">
-                        ✅ Ihr Schlüssel wurde erfolgreich für das WKD registriert.
-                    </p>
+                    <p id="submitStatus" style="font-size: 0.875rem; color: var(--text-muted);"></p>
                     <button onclick="location.reload()" style="background:transparent; border:1px solid var(--primary-color); color:var(--primary-color); width:auto; padding:8px 24px;">Neustart</button>
                 </div>
             </div>
@@ -143,10 +121,10 @@
 
         <div style="margin-top: 20px; display: flex; justify-content: space-between; padding: 0 20px;">
             <div style="font-size: 0.75rem; color: var(--text-muted);">
-                Revoker Key ID: <span id="revokerId">Lade...</span>
+                Server Key ID: <span id="serverKeyId">Lade...</span>
             </div>
             <div style="font-size: 0.75rem; color: var(--text-muted);">
-                Domain: <span id="currentDomain">positron-it.de</span>
+                Domain: <span id="currentDomain">-</span>
             </div>
         </div>
     </div>

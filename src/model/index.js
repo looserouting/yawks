@@ -1,13 +1,75 @@
-import { Sequelize } from 'sequelize';
+import { Sequelize, QueryTypes, DataTypes } from 'sequelize';
 import config from '../config.js';
 import defineKeys from './keys.js';
 import process from 'process';
 
 // Initialize Sequelize
-export const sequelize = new Sequelize(config.database_uri);
+export const sequelize = new Sequelize(config.database_uri, { logging: false });
 
 // Initialize models
 export const { Keys, Request } = defineKeys(sequelize);
+
+async function tableNames(queryInterface) {
+  const tables = await queryInterface.showAllTables();
+  return tables.map(table => typeof table === 'string' ? table : (table.tableName || table.name));
+}
+
+async function countRows(tableName) {
+  const rows = await sequelize.query(`SELECT COUNT(*) AS count FROM "${tableName}"`, { type: QueryTypes.SELECT });
+  return Number(rows[0]?.count ?? 0);
+}
+
+// The pre-0.2 schema used a composite primary key on Keys and a different
+// Requests layout. Since this is pre-release, recreate empty legacy tables.
+async function handleLegacySchema() {
+  const queryInterface = sequelize.getQueryInterface();
+  const names = await tableNames(queryInterface);
+
+  const legacyKeys = names.includes('Keys') && !(await queryInterface.describeTable('Keys')).id;
+  const legacyRequests = names.includes('Requests') && !(await queryInterface.describeTable('Requests')).domain;
+
+  if (!legacyKeys && !legacyRequests) return;
+
+  const legacyTables = [];
+  if (legacyKeys) legacyTables.push('Keys');
+  if (legacyRequests) legacyTables.push('Requests');
+
+  for (const table of legacyTables) {
+    if (await countRows(table) > 0) {
+      throw new Error(`Legacy database schema detected in table "${table}" with existing rows. Please migrate or remove the pre-release database before starting.`);
+    }
+  }
+
+  for (const table of legacyTables) {
+    await queryInterface.dropTable(table);
+    console.log(`Dropped empty legacy table: ${table}`);
+  }
+}
+
+// sequelize.sync({ force: false }) does not add columns to existing tables.
+// Add new columns explicitly so upgrades keep working without a migration tool.
+async function addMissingColumns() {
+  const queryInterface = sequelize.getQueryInterface();
+  const additions = {
+    Keys: {
+      encrypted_revocation_certificate: { type: DataTypes.TEXT, allowNull: true },
+      revoked_at: { type: DataTypes.DATE, allowNull: true }
+    },
+    Requests: {
+      encrypted_revocation_certificate: { type: DataTypes.TEXT, allowNull: true }
+    }
+  };
+
+  for (const [table, columns] of Object.entries(additions)) {
+    const description = await queryInterface.describeTable(table);
+    for (const [column, definition] of Object.entries(columns)) {
+      if (!description[column]) {
+        await queryInterface.addColumn(table, column, definition);
+        console.log(`Added column ${table}.${column}`);
+      }
+    }
+  }
+}
 
 // Function to initialize the database
 async function initializeDatabase() {
@@ -16,11 +78,13 @@ async function initializeDatabase() {
     await sequelize.authenticate();
     console.log('Connection established successfully.');
 
+    await handleLegacySchema();
     await sequelize.sync({ force: false });
+    await addMissingColumns();
     console.log('Tables created or synchronized successfully.');
   } catch (err) {
-    console.error('Error initializing the database:', err);
-    process.exit();
+    console.error('Error initializing the database:', err.message);
+    process.exit(1);
   }
 }
 

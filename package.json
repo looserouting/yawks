@@ -9,7 +9,7 @@
     "mailparser": "^3.7.1",
     "nodemailer": "^7.0.0",
     "nodemailer-openpgp": "^2.2.1",
-    "openpgp": "^6.0.0",
+    "openpgp": "^6.3.3",
     "sequelize": "^6.37.4",
     "smtp-server": "^3.13.5",
     "sqlite3": "^5.1.0",

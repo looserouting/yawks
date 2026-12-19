@@ -1,17 +1,12 @@
 import * as openpgp from 'openpgp';
 import fs from 'fs';
 import path from 'path';
+import process from 'process';
 import config from '../config.js';
 import { logger } from './logger.js';
 
-/** @type {import('openpgp').PrivateKey | import('openpgp').PublicKey | null} */
+/** @type {import('openpgp').PrivateKey | null} */
 let submissionKey = null;
-/** @type {import('openpgp').PublicKey | null} */
-let corporateRevocationKey = null;
-/** @type {string | null} */
-let corporateRevocationFingerprint = null;
-/** @type {number | null} */
-let corporateRevocationAlgorithm = null;
 
 /**
  * Ensures that the submission key exists.
@@ -37,7 +32,7 @@ export async function ensureSubmissionKey() {
             passphrase: config.submission_key_passphrase || ''
         });
 
-        fs.writeFileSync(absolutePath, privateKey);
+        fs.writeFileSync(absolutePath, privateKey, { mode: 0o600 });
         logger.info(`New submission private key saved to ${absolutePath}`);
 
         const pubPath = absolutePath + '.pub';
@@ -53,83 +48,36 @@ export async function ensureSubmissionKey() {
 
 /**
  * Loads the submission key from disk.
+ * The key must be a private key that can be unlocked and used for decryption,
+ * because it also decrypts the escrowed revocation certificates.
  */
 async function loadSubmissionKey(absolutePath) {
     const armoredKey = fs.readFileSync(absolutePath, 'utf-8');
     const passphrase = config.submission_key_passphrase || '';
 
+    let privateKey;
     try {
-        let privateKey = await openpgp.readPrivateKey({ armoredKey });
-        if (passphrase) {
+        privateKey = await openpgp.readPrivateKey({ armoredKey });
+    } catch (err) {
+        throw new Error(`Submission key at ${absolutePath} is not a valid private key: ${err.message}`);
+    }
+
+    if (!privateKey.isDecrypted()) {
+        try {
             privateKey = await openpgp.decryptKey({ privateKey, passphrase });
+        } catch (err) {
+            throw new Error(`Could not unlock submission key at ${absolutePath}: ${err.message}`);
         }
-        submissionKey = privateKey;
-        logger.info(`Submission key loaded: ${submissionKey.getFingerprint().toUpperCase()}`);
-    } catch {
-        // Not a private key (or wrong passphrase), try as public key
-        logger.warn('Could not read submission key as private key, loading as public key (signatures only)');
-        submissionKey = await openpgp.readKey({ armoredKey });
-        logger.info(`Submission key loaded as public key: ${submissionKey.getFingerprint().toUpperCase()}`);
     }
-}
-
-/**
- * Ensures the corporate revocation key is loaded.
- * If the key file doesn't exist, a warning is logged.
- * Call this after ensureSubmissionKey().
- */
-export async function ensureCorporateRevocationKey() {
-    const keyPath = config.corporate_revocation_key_path;
-    if (!keyPath) {
-        logger.warn('corporate_revocation_key_path is not configured – revocation enforcement disabled');
-        return;
-    }
-
-    const absolutePath = path.resolve(process.cwd(), keyPath);
-
-    if (fs.existsSync(absolutePath)) {
-        await loadCorporateRevocationKey(absolutePath);
-        return;
-    }
-
-    logger.info(`Corporate revocation key not found. Generating new key for ${config.smtp_mailaddress}...`);
 
     try {
-        const { privateKey, publicKey } = await openpgp.generateKey({
-            type: 'ecc',
-            curve: 'ed25519',
-            userIDs: [{ name: 'YAWKS Corporate Revocation Key', email: config.smtp_mailaddress }],
-            passphrase: config.corporate_revocation_key_passphrase || ''
-        });
-
-        fs.writeFileSync(absolutePath, privateKey);
-        logger.info(`New corporate revocation private key saved to ${absolutePath}`);
-
-        const pubPath = absolutePath + '.pub';
-        fs.writeFileSync(pubPath, publicKey);
-        logger.info(`New corporate revocation public key saved to ${pubPath}`);
-
-        await loadCorporateRevocationKey(absolutePath);
+        await privateKey.getEncryptionKey();
     } catch (err) {
-        logger.error(`Failed to generate corporate revocation key: ${err.message}`);
-        throw err;
+        throw new Error(`Submission key at ${absolutePath} has no usable encryption key: ${err.message}`);
     }
-}
 
-/**
- * Loads the corporate revocation key from disk.
- */
-async function loadCorporateRevocationKey(absolutePath) {
-    try {
-        const armoredKey = fs.readFileSync(absolutePath, 'utf-8');
-        corporateRevocationKey = await openpgp.readKey({ armoredKey });
-        corporateRevocationFingerprint = corporateRevocationKey.getFingerprint().toUpperCase();
-        corporateRevocationAlgorithm = corporateRevocationKey.getAlgorithmInfo().algorithm;
-        logger.info(`Corporate revocation key loaded: ${corporateRevocationFingerprint} (algorithm: ${corporateRevocationAlgorithm})`);
-    } catch (err) {
-        logger.error(`Failed to load corporate revocation key: ${err.message}`);
-        throw err;
-    }
+    submissionKey = privateKey;
+    logger.info(`Submission key loaded: ${submissionKey.getFingerprint().toUpperCase()}`);
 }
 
 /**
@@ -142,118 +90,63 @@ export function getSubmissionKeyFingerprint() {
 }
 
 /**
- * Returns the fingerprint of the corporate revocation key.
+ * Returns the armored public part of the submission key.
+ * Browsers use it to encrypt revocation certificates before submission.
  * @returns {string | null}
  */
-export function getCorporateRevocationFingerprint() {
-    return corporateRevocationFingerprint;
+export function getSubmissionPublicKey() {
+    if (!submissionKey) return null;
+    return submissionKey.toPublic().armor();
 }
 
 /**
- * Returns the algorithm of the corporate revocation key.
- * @returns {number | null}
+ * Decrypts an escrowed revocation certificate with the submission key.
+ * @param {string} encryptedCertificate - armored PGP message
+ * @returns {Promise<string>} armored revocation certificate
  */
-export function getCorporateRevocationAlgorithm() {
-    return corporateRevocationAlgorithm;
-}
-
-/**
- * Returns true if the corporate revocation key is loaded and available.
- * @returns {boolean}
- */
-export function hasCorporateRevocationKey() {
-    return corporateRevocationKey !== null;
-}
-
-/**
- * Sign a message with the submission key.
- * @param {string | Uint8Array} message
- * @returns {Promise<string>} armored signature
- */
-export async function signMessage(message) {
+export async function decryptRevocationCertificate(encryptedCertificate) {
     if (!submissionKey) {
         throw new Error('Submission key not loaded. Call ensureSubmissionKey() first.');
     }
-    if (!submissionKey.isPrivate()) {
-        throw new Error('Submission key is not a private key, cannot sign messages.');
+    if (typeof encryptedCertificate !== 'string' || !encryptedCertificate.trim()) {
+        throw new Error('Encrypted revocation certificate is empty');
     }
 
-    const messageObj = await openpgp.createMessage({ text: message });
-    const signedMessage = await openpgp.sign({
-        message: messageObj,
-        signingKeys: submissionKey
+    const message = await openpgp.readMessage({ armoredMessage: encryptedCertificate });
+    const { data } = await openpgp.decrypt({
+        message,
+        decryptionKeys: submissionKey
     });
-    return signedMessage;
+
+    if (typeof data !== 'string' || !data.trim()) {
+        throw new Error('Revocation certificate is not a text document');
+    }
+
+    return data;
 }
 
 /**
- * Verify a signature made with the submission key.
- * @param {string} signedMessage - armored signed message
- * @returns {Promise<boolean>}
+ * Applies a revocation certificate to a public key and verifies the result.
+ * Throws if the certificate does not belong to the key or is invalid.
+ * @param {import('openpgp').Key} key
+ * @param {string} revocationCertificate
+ * @returns {Promise<import('openpgp').Key>} revoked key
  */
-export async function verifySignature(signedMessage) {
-    if (!submissionKey) return false;
-    try {
-        const message = await openpgp.readMessage({ armoredMessage: signedMessage });
-        const verificationResult = await openpgp.verify({
-            message,
-            verificationKeys: submissionKey
-        });
-        return verificationResult.signatures[0].verified;
-    } catch (err) {
-        logger.warn(`Signature verification failed: ${err.message}`);
-        return false;
-    }
-}
+export async function applyRevocationCertificate(key, revocationCertificate) {
+    const { publicKey } = await openpgp.revokeKey({
+        key,
+        revocationCertificate
+    });
 
-/**
- * Verify a revocation certificate.
- * Checks that the certificate is signed by the corporate revocation key.
- * @param {Uint8Array | Buffer} binaryData - The binary revocation certificate
- * @returns {Promise<boolean>}
- */
-export async function verifyRevocation(binaryData) {
-    if (!config.enforce_revoker) {
-        logger.info('enforce_revoker is false, accepting all revocation certificates');
-        return true;
+    const revokedKey = await openpgp.readKey({ armoredKey: publicKey });
+
+    if (revokedKey.getFingerprint().toLowerCase() !== key.getFingerprint().toLowerCase()) {
+        throw new Error('Revocation certificate does not match the key fingerprint');
     }
 
-    if (!corporateRevocationKey) {
-        logger.warn('Corporate revocation key not loaded, rejecting revocation certificate');
-        return false;
+    if (!(await revokedKey.isRevoked())) {
+        throw new Error('Revocation certificate did not revoke the key');
     }
 
-    try {
-        const signature = await openpgp.readSignature({ binary: binaryData });
-        const verificationResult = await openpgp.verify({
-            verificationKeys: corporateRevocationKey,
-            signature
-        });
-
-        const verified = verificationResult.signatures[0]?.verified ?? false;
-        if (verified) {
-            logger.info('Revocation certificate verified against corporate revocation key');
-        } else {
-            logger.warn('Revocation certificate verification failed: not signed by corporate revocation key');
-        }
-        return verified;
-    } catch (err) {
-        logger.error(`Revocation certificate verification error: ${err.message}`);
-        return false;
-    }
-}
-
-/**
- * Extract the fingerprint of the key being revoked from a revocation certificate.
- * @param {Uint8Array | Buffer} binaryData
- * @returns {Promise<string | null>}
- */
-export async function extractRevocationTarget(binaryData) {
-    try {
-        const signature = await openpgp.readSignature({ binary: binaryData });
-        return signature.issuerFingerprint?.toUpperCase() ?? null;
-    } catch (err) {
-        logger.error(`Failed to extract revocation target: ${err.message}`);
-        return null;
-    }
+    return revokedKey;
 }
