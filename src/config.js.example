@@ -11,24 +11,61 @@ export default {
     smtp_authpass: 'password',
 
     // --- Key Management ---
-    // Server key: its public key is published to browsers to encrypt
-    // revocation certificates; its private key decrypts them for admin revocations.
+    // Server key: its public key is published to clients to encrypt
+    // revocation certificates; its private key decrypts them for revocations.
     // Back this key up. Without it, stored revocation certificates cannot
     // be decrypted and keys can no longer be revoked.
     submission_key_path: './submission.key',
     submission_key_passphrase: '', 
+    // Optional previous server keys, kept to decrypt certificates after rotation:
+    // submission_previous_keys: [{ path: './submission.key.previous', passphrase: '' }],
+    // Maximum validity of a key certificate in days (1..365).
+    max_key_validity_days: 365,
 
     // --- Domain & WKD ---
-    domains: ['your.domain'],
+    // At least one domain is required. Only keys for configured domains are accepted.
+    // WKD URL defaults to https://openpgpkey.<domain>.
+    // Info URL defaults to public_url or https://keys.<domain>.
+    domains: [
+        {
+            name: 'your.domain',
+            wkd_url: 'https://openpgpkey.your.domain',
+            info_url: 'https://keys.your.domain'
+        }
+    ],
     directory: './wkd_data',
-    // Public base URL used in validation emails (optional, defaults to https://<email-domain>)
-    // public_url: 'https://keys.your.domain',
-    // How long validation links stay valid (hours)
+    // Fallback public base URL used in emails when a domain has no info_url (must use https://)
+    public_url: 'https://keys.your.domain',
+    // How long validation and revocation confirmation links stay valid (hours)
     validation_token_ttl_hours: 24,
+    // Optional unsigned desktop build download links shown on the info page.
+    // desktop_downloads: [
+    //     { os: 'linux', label: 'Linux AppImage', url: 'https://downloads.your.domain/yawks/YAWKS-linux.AppImage', sha256: '<64 hex chars>' },
+    //     { os: 'windows', label: 'Windows Installer', url: 'https://downloads.your.domain/yawks/YAWKS-setup.exe', sha256: '<64 hex chars>' },
+    //     { os: 'macos', label: 'macOS DMG', url: 'https://downloads.your.domain/yawks/YAWKS.dmg', sha256: '<64 hex chars>' }
+    // ],
 
     // --- Corporate & Privacy ---
-    // Token for admin routes
+    // Admin API key: required, at least 32 random characters (openssl rand -hex 32).
+    // Admins use the API/CLI from a terminal; there is no browser admin UI.
+    // The placeholder below is rejected at startup until replaced.
     admin_api_key: 'change-this-secret',
+    // Origins allowed to call public JSON APIs cross-origin.
+    // WKD endpoints stay publicly readable with CORS; admin and submission routes are same-origin.
+    cors_allowed_origins: [],
+    // Set to 1 when running behind a single trusted reverse proxy (nginx/Caddy) so
+    // rate limiting and logging see the real client IP. Use the actual hop count.
+    trust_proxy: false,
+    // Rate limits per client IP within rate_limit_window_minutes:
+    rate_limit_window_minutes: 15,
+    rate_limit_submit_max: 10,
+    rate_limit_activation_max: 30,
+    rate_limit_search_max: 120,
+    rate_limit_admin_max: 10,
+    rate_limit_renew_max: 20,
+    rate_limit_revoke_max: 10,
+    rate_limit_revoke_request_max: 5,
+    rate_limit_confirm_max: 30,
     
     // Padding Packet (Tag 21), Traffic-Analysis-Protection
     enable_padding: true,

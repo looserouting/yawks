@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+    <title>YAWKS Desktop</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">Y</span>
+            <div>
+                <h1>YAWKS Desktop</h1>
+                <p>OpenPGP-Schlüssel lokal verwalten</p>
+            </div>
+        </div>
+        <span class="pill" id="storagePill">Lokaler Speicher</span>
+    </header>
+
+    <main class="app-main">
+        <p class="status" id="appStatus" role="status" aria-live="polite"></p>
+
+        <section class="panel" aria-labelledby="serverTitle">
+            <div class="panel-head">
+                <div>
+                    <h2 id="serverTitle">Server verbinden</h2>
+                    <p class="muted">TLS ist verpflichtend. Der Server-Fingerprint wird zur Kontrolle angezeigt.</p>
+                </div>
+            </div>
+            <form id="serverForm" class="inline-form">
+                <label class="sr-only" for="serverUrl">Server-URL</label>
+                <input type="url" id="serverUrl" name="serverUrl" placeholder="https://keys.example.com" autocomplete="off" spellcheck="false" required>
+                <button type="submit" class="btn btn-primary" id="saveServerBtn">Verbinden &amp; speichern</button>
+            </form>
+            <div id="serverInfo" class="server-info" hidden>
+                <div class="info-line">
+                    <span class="label">Server-Fingerprint</span>
+                    <code id="serverFingerprint"></code>
+                </div>
+                <div class="info-line">
+                    <span class="label">Domains</span>
+                    <span id="serverDomains"></span>
+                </div>
+                <div class="info-line">
+                    <span class="label">Max. Gültigkeit</span>
+                    <span id="serverMaxDays">365 Tage</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="keysTitle">
+            <div class="panel-head">
+                <div>
+                    <h2 id="keysTitle">Meine Schlüssel</h2>
+                    <p class="muted">Private Schlüssel verlassen dieses Gerät nie. Die Passphrase wird nicht gespeichert.</p>
+                </div>
+                <div class="button-row">
+                    <button type="button" class="btn btn-primary" id="toggleGenerateBtn">Neuer Schlüssel</button>
+                    <button type="button" class="btn btn-ghost" id="toggleImportBtn">Importieren</button>
+                </div>
+            </div>
+
+            <form id="generateForm" class="subpanel" hidden>
+                <h3>Neuen Schlüssel erzeugen &amp; einreichen</h3>
+                <div class="form-grid">
+                    <label>
+                        <span>Name</span>
+                        <input type="text" id="genName" name="name" required maxlength="120" autocomplete="off" placeholder="Max Mustermann">
+                    </label>
+                    <label>
+                        <span>E-Mail-Adresse</span>
+                        <input type="email" id="genEmail" name="email" required autocomplete="off" placeholder="max@example.com">
+                    </label>
+                    <label>
+                        <span>Passphrase (verpflichtend, min. 8 Zeichen)</span>
+                        <input type="password" id="genPassphrase" name="passphrase" required minlength="8" autocomplete="new-password">
+                    </label>
+                    <label>
+                        <span>Passphrase wiederholen</span>
+                        <input type="password" id="genPassphrase2" name="passphrase2" required minlength="8" autocomplete="new-password">
+                    </label>
+                    <label>
+                        <span>Gültigkeit in Tagen</span>
+                        <input type="number" id="genValidity" name="validityDays" min="1" max="365" value="365" required>
+                    </label>
+                </div>
+                <p class="muted small">Das Widerrufszertifikat wird lokal erzeugt und mit dem Server-Schlüssel verschlüsselt eingereicht.</p>
+                <div class="button-row">
+                    <button type="submit" class="btn btn-primary" id="generateBtn">Erzeugen &amp; einreichen</button>
+                    <button type="button" class="btn btn-ghost" id="cancelGenerateBtn">Abbrechen</button>
+                </div>
+            </form>
+
+            <form id="importForm" class="subpanel" hidden>
+                <h3>Bestehenden Schlüssel importieren</h3>
+                <div class="form-grid">
+                    <label class="full">
+                        <span>Privater Schlüssel (Armored)</span>
+                        <textarea id="impPrivateKey" name="armoredPrivateKey" rows="6" required spellcheck="false" placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"></textarea>
+                    </label>
+                    <label>
+                        <span>Bisherige Passphrase (falls verschlüsselt)</span>
+                        <input type="password" id="impCurrentPassphrase" name="currentPassphrase" autocomplete="off">
+                    </label>
+                    <label>
+                        <span>E-Mail-Adresse (optional, muss UserID sein)</span>
+                        <input type="email" id="impEmail" name="email" autocomplete="off" placeholder="max@example.com">
+                    </label>
+                    <label>
+                        <span>Neue lokale Passphrase (verpflichtend, min. 8 Zeichen)</span>
+                        <input type="password" id="impNewPassphrase" name="newPassphrase" required minlength="8" autocomplete="new-password">
+                    </label>
+                    <label>
+                        <span>Neue Passphrase wiederholen</span>
+                        <input type="password" id="impNewPassphrase2" name="newPassphrase2" required minlength="8" autocomplete="new-password">
+                    </label>
+                </div>
+                <p class="muted small">
+                    Fingerprint und Erstellungszeit bleiben unverändert. Fehlt ein Ablaufdatum, ist es abgelaufen oder zu lang,
+                    wird es einmalig auf die Server-Richtlinie normalisiert. Der Schlüssel wird mit der neuen Passphrase geschützt.
+                </p>
+                <div class="button-row">
+                    <button type="submit" class="btn btn-primary" id="importBtn">Importieren &amp; einreichen</button>
+                    <button type="button" class="btn btn-ghost" id="cancelImportBtn">Abbrechen</button>
+                </div>
+            </form>
+
+            <div id="keysList" class="keys-list" aria-live="polite"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="emailRevokeTitle">
+            <div class="panel-head">
+                <div>
+                    <h2 id="emailRevokeTitle">Widerruf per E-Mail</h2>
+                    <p class="muted">
+                        Für verlorene Geräte oder Schlüssel ohne lokalen Zugriff. Der Server sendet einen Bestätigungslink an die
+                        hinterlegte Adresse; widerrufen wird erst nach Bestätigung.
+                    </p>
+                </div>
+            </div>
+            <form id="emailRevokeForm" class="inline-form">
+                <label class="sr-only" for="emailRevokeEmail">E-Mail-Adresse</label>
+                <input type="email" id="emailRevokeEmail" name="email" placeholder="name@example.com" autocomplete="off" required>
+                <button type="submit" class="btn btn-ghost" id="emailRevokeBtn">Widerruf anfordern</button>
+            </form>
+            <p class="status" id="emailRevokeStatus" role="status" aria-live="polite"></p>
+        </section>
+
+        <footer class="app-footer">
+            <span>Private Schlüssel verlassen die App nie. Keine Telemetrie, kein Auto-Update.</span>
+        </footer>
+    </main>
+
+    <dialog id="actionDialog" class="action-dialog" aria-labelledby="dialogTitle">
+        <form id="actionForm">
+            <h2 id="dialogTitle"></h2>
+            <p id="dialogMessage" class="muted"></p>
+            <div id="dialogFields" class="dialog-fields"></div>
+            <p id="dialogError" class="dialog-error" role="alert"></p>
+            <div class="button-row">
+                <button type="submit" class="btn btn-primary" id="dialogSubmit">Bestätigen</button>
+                <button type="button" class="btn btn-ghost" id="dialogCancel">Abbrechen</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="renderer.js"></script>
+</body>
+</html>

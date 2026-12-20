@@ -1,13 +1,16 @@
 import { Sequelize, QueryTypes, DataTypes } from 'sequelize';
 import config from '../config.js';
+import { validateConfig } from '../service/configValidation.js';
 import defineKeys from './keys.js';
 import process from 'process';
+
+validateConfig(config);
 
 // Initialize Sequelize
 export const sequelize = new Sequelize(config.database_uri, { logging: false });
 
 // Initialize models
-export const { Keys, Request } = defineKeys(sequelize);
+export const { Keys, Request, RevokedKeys, RevocationRequests, AuditEvent } = defineKeys(sequelize);
 
 async function tableNames(queryInterface) {
   const tables = await queryInterface.showAllTables();
@@ -53,10 +56,14 @@ async function addMissingColumns() {
   const additions = {
     Keys: {
       encrypted_revocation_certificate: { type: DataTypes.TEXT, allowNull: true },
-      revoked_at: { type: DataTypes.DATE, allowNull: true }
+      submission_key_fingerprint: { type: DataTypes.STRING, allowNull: true },
+      revoked_at: { type: DataTypes.DATE, allowNull: true },
+      user_ids: { type: DataTypes.TEXT, allowNull: true },
+      key_expires_at: { type: DataTypes.DATE, allowNull: true }
     },
     Requests: {
-      encrypted_revocation_certificate: { type: DataTypes.TEXT, allowNull: true }
+      encrypted_revocation_certificate: { type: DataTypes.TEXT, allowNull: true },
+      submission_key_fingerprint: { type: DataTypes.STRING, allowNull: true }
     }
   };
 
@@ -71,6 +78,29 @@ async function addMissingColumns() {
   }
 }
 
+// Backfill permanent tombstones for keys revoked before the RevokedKeys table existed.
+async function backfillRevokedKeys() {
+  const revoked = await Keys.findAll({
+    where: { status: 'revoked' },
+    attributes: ['fingerprint', 'email', 'domain', 'revoked_at']
+  });
+
+  for (const key of revoked) {
+    if (!key.fingerprint) continue;
+    const [, created] = await RevokedKeys.findOrCreate({
+      where: { fingerprint: key.fingerprint.toLowerCase() },
+      defaults: {
+        email: key.email,
+        domain: key.domain,
+        revoked_at: key.revoked_at || new Date()
+      }
+    });
+    if (created) {
+      console.log(`Backfilled revoked key tombstone for ${key.fingerprint}`);
+    }
+  }
+}
+
 // Function to initialize the database
 async function initializeDatabase() {
   try {
@@ -81,6 +111,7 @@ async function initializeDatabase() {
     await handleLegacySchema();
     await sequelize.sync({ force: false });
     await addMissingColumns();
+    await backfillRevokedKeys();
     console.log('Tables created or synchronized successfully.');
   } catch (err) {
     console.error('Error initializing the database:', err.message);

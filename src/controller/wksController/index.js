@@ -1,74 +1,29 @@
-import { Keys, Request, sequelize } from '../../model/index.js';
+import { Keys, Request, RevokedKeys, sequelize } from '../../model/index.js';
 import * as openpgp from 'openpgp';
 import crypto from 'crypto';
-import zbase32 from 'zbase32';
 import config from '../../config.js';
+import { isAllowedDomain } from '../../service/domainService.js';
 import { logger } from '../../service/logger.js';
 import { sendValidationEmail } from '../../service/mailService.js';
-import { applyRevocationCertificate, decryptRevocationCertificate } from '../../service/keyService.js';
+import { applyRevocationCertificate, decryptRevocationCertificateDetailed } from '../../service/keyService.js';
+import {
+    computeWkdHash,
+    getKeyExpirationDate,
+    keyHasEmail,
+    normalizeEmail,
+    normalizeFingerprint,
+    verifyOwnershipProof
+} from '../../service/pgpValidation.js';
+import { validateSubmissionPolicy } from '../../service/keyMetadata.js';
+import { logAuditEvent } from '../../service/auditService.js';
 
 const TOKEN_PATTERN = /^[a-f0-9]{32}$/;
 const DEFAULT_TOKEN_TTL_HOURS = 24;
 
-function normalizeEmail(rawEmail) {
-    if (typeof rawEmail !== 'string') return null;
-
-    const email = rawEmail.trim();
-    if (!email || email.length > 254) return null;
-
-    const atIndex = email.lastIndexOf('@');
-    if (atIndex <= 0 || atIndex !== email.indexOf('@') || atIndex === email.length - 1) return null;
-
-    const localPart = email.slice(0, atIndex);
-    const domain = email.slice(atIndex + 1).toLowerCase();
-
-    if (localPart.length > 64 || domain.length > 253) return null;
-    if (/[\s<>"]/.test(localPart) || /[\s<>"]/.test(domain)) return null;
-
-    return `${localPart}@${domain}`;
-}
-
-function getAllowedDomains() {
-    return new Set((config.domains || []).map(domain => String(domain).toLowerCase()));
-}
-
-function extractEmailFromUserId(userId) {
-    if (typeof userId !== 'string') return null;
-    const match = userId.match(/<([^<>]+)>\s*$/);
-    return (match ? match[1] : userId).trim().toLowerCase();
-}
-
-function computeWkdHash(email) {
-    const atIndex = email.lastIndexOf('@');
-    const localPart = email.slice(0, atIndex).toLowerCase();
-    const hash = crypto.createHash('sha1').update(localPart).digest();
-    return zbase32.encode(hash);
-}
-
-async function verifyOwnershipProof(key, signature, challenge) {
-    try {
-        const message = await openpgp.createMessage({ text: challenge });
-        const parsedSignature = await openpgp.readSignature({ armoredSignature: signature });
-        const verification = await openpgp.verify({
-            message,
-            signature: parsedSignature,
-            verificationKeys: key
-        });
-
-        if (!verification.signatures || verification.signatures.length === 0) {
-            return false;
-        }
-
-        try {
-            return await verification.signatures[0].verified === true;
-        } catch (err) {
-            logger.warn(`Ownership proof verification failed: ${err.message}`);
-            return false;
-        }
-    } catch (err) {
-        logger.warn(`Ownership proof verification failed: ${err.message}`);
-        return false;
-    }
+function createRevokedKeyError(message = "This key has been revoked and cannot be republished") {
+    const err = new Error(message);
+    err.code = 'REVOKED_KEY';
+    return err;
 }
 
 // Function to handle key validation
@@ -122,6 +77,9 @@ async function publishKey(req, res) {
             return res.status(409).send("This submission has no revocation certificate. Please submit your key again.");
         }
 
+        const keyExpiresAt = await getKeyExpirationDate(key);
+        const userIds = key.getUserIDs().join('\n');
+
         // Step 4: Publish the key and mark the request approved atomically
         await sequelize.transaction(async (transaction) => {
             const currentRequest = await Request.findByPk(request.id, { transaction });
@@ -138,20 +96,43 @@ async function publishKey(req, res) {
 
             const activationDate = new Date();
 
+            // Ensure a legacy revoked row is tombstoned before it can be replaced,
+            // then permanently block the submitted fingerprint if it was ever revoked.
+            if (existing && existing.status === 'revoked') {
+                await RevokedKeys.findOrCreate({
+                    where: { fingerprint: normalizeFingerprint(existing.fingerprint) },
+                    defaults: {
+                        email: existing.email,
+                        domain: existing.domain,
+                        revoked_at: existing.revoked_at || activationDate
+                    },
+                    transaction
+                });
+            }
+
+            const revokedTombstone = await RevokedKeys.findOne({
+                where: { fingerprint: normalizeFingerprint(request.fingerprint) },
+                transaction
+            });
+            if (revokedTombstone) {
+                throw createRevokedKeyError();
+            }
+
             if (existing) {
-                if (existing.status === 'revoked' && existing.fingerprint.toLowerCase() === request.fingerprint.toLowerCase()) {
-                    const err = new Error("This key has been revoked and cannot be republished");
-                    err.code = 'REVOKED_KEY';
-                    throw err;
+                if (existing.status === 'revoked' && normalizeFingerprint(existing.fingerprint) === normalizeFingerprint(request.fingerprint)) {
+                    throw createRevokedKeyError();
                 }
 
                 await existing.update({
                     email: request.email,
                     publickey: request.publickey,
                     encrypted_revocation_certificate: request.encrypted_revocation_certificate,
+                    submission_key_fingerprint: request.submission_key_fingerprint,
                     status: 'published',
                     fingerprint: request.fingerprint,
+                    user_ids: userIds,
                     keycreationtime: request.keycreationtime,
+                    key_expires_at: keyExpiresAt,
                     activation_date: activationDate,
                     revoked_at: null
                 }, { transaction });
@@ -162,9 +143,12 @@ async function publishKey(req, res) {
                     domain: request.domain,
                     publickey: request.publickey,
                     encrypted_revocation_certificate: request.encrypted_revocation_certificate,
+                    submission_key_fingerprint: request.submission_key_fingerprint,
                     status: 'published',
                     fingerprint: request.fingerprint,
+                    user_ids: userIds,
                     keycreationtime: request.keycreationtime,
+                    key_expires_at: keyExpiresAt,
                     activation_date: activationDate
                 }, { transaction });
             }
@@ -173,6 +157,14 @@ async function publishKey(req, res) {
         });
 
         logger.info(`Key activated and published for ${request.email} (${request.fingerprint})`);
+        await logAuditEvent({
+            action: 'key_activated',
+            email: request.email,
+            fingerprint: request.fingerprint,
+            domain: request.domain,
+            actor: 'user',
+            ip: req.ip
+        });
         return res.status(200).send("Key has been activated and published to the WKD");
 
     } catch (err) {
@@ -220,9 +212,8 @@ async function submitKey(req, res) {
     // Verify Domain is allowed
     const atIndex = email.lastIndexOf('@');
     const domain = email.slice(atIndex + 1);
-    const allowedDomains = getAllowedDomains();
 
-    if (!allowedDomains.has(domain)) {
+    if (!isAllowedDomain(domain)) {
         logger.warn(`Unauthorized domain submission attempt: ${domain}`);
         return res.status(403).json({ error: "Domain not authorized for this keyserver" });
     }
@@ -237,7 +228,7 @@ async function submitKey(req, res) {
                 return res.status(400).send("Private keys must not be submitted");
             }
             key = parsedKey;
-        } catch (err) {
+        } catch {
             return res.status(400).send("Invalid public key");
         }
 
@@ -246,7 +237,23 @@ async function submitKey(req, res) {
             return res.status(400).send("Revoked keys cannot be submitted");
         }
 
-        // 2. Verify Signature Proof
+        const fingerprint = key.getFingerprint();
+        const revokedTombstone = await RevokedKeys.findOne({
+            where: { fingerprint: normalizeFingerprint(fingerprint) }
+        });
+        if (revokedTombstone) {
+            logger.warn(`Rejected previously revoked key fingerprint submission from ${email}`);
+            return res.status(400).send("Revoked keys cannot be submitted");
+        }
+
+        // 2. Enforce expiration policy (finite expiration, at most 1 year)
+        const policy = await validateSubmissionPolicy(key);
+        if (!policy.ok) {
+            logger.warn(`Rejected key submission from ${email}: ${policy.message}`);
+            return res.status(400).send(policy.message);
+        }
+
+        // 3. Verify Signature Proof
         const proofValid = await verifyOwnershipProof(key, signature, challenge);
         if (!proofValid) {
             logger.warn(`Invalid ownership proof for ${email}`);
@@ -256,17 +263,18 @@ async function submitKey(req, res) {
         logger.info(`Ownership proof verified for ${email}`);
 
         // Verify email matches one of the UserIDs
-        const userIDs = key.getUserIDs();
-        const emailMatches = userIDs.some(userId => extractEmailFromUserId(userId) === email.toLowerCase());
-        if (!emailMatches) {
+        if (!(await keyHasEmail(key, email))) {
             return res.status(400).send("Email does not match any UserID in the key");
         }
 
         // Decrypt and validate the escrowed revocation certificate. It must
         // belong to this exact key and actually revoke it.
         let revocationCertificate;
+        let submissionKeyFingerprint;
         try {
-            revocationCertificate = await decryptRevocationCertificate(encryptedRevocationCertificate);
+            const decrypted = await decryptRevocationCertificateDetailed(encryptedRevocationCertificate);
+            revocationCertificate = decrypted.certificate;
+            submissionKeyFingerprint = decrypted.submissionKeyFingerprint;
         } catch (err) {
             logger.warn(`Could not decrypt revocation certificate for ${email}: ${err.message}`);
             return res.status(400).send("Invalid encrypted revocation certificate");
@@ -274,19 +282,18 @@ async function submitKey(req, res) {
 
         try {
             await applyRevocationCertificate(key, revocationCertificate);
-        } catch (err) {
-            logger.warn(`Revocation certificate does not match key for ${email}: ${err.message}`);
+        } catch {
+            logger.warn(`Revocation certificate does not match key for ${email}`);
             return res.status(400).send("Revocation certificate does not match the submitted key");
         }
 
-        const fingerprint = key.getFingerprint();
         const wkdHash = computeWkdHash(email);
         const token = crypto.randomBytes(16).toString('hex');
         const configuredTtl = Number(config.validation_token_ttl_hours);
         const ttlHours = Number.isFinite(configuredTtl) && configuredTtl > 0 ? configuredTtl : DEFAULT_TOKEN_TTL_HOURS;
         const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
-        // 3. Store pending submission without touching any currently published key
+        // 4. Store pending submission without touching any currently published key
         const request = await Request.create({
             token,
             email,
@@ -294,6 +301,7 @@ async function submitKey(req, res) {
             wkdHash,
             publickey: publicKey.trim(),
             encrypted_revocation_certificate: encryptedRevocationCertificate.trim(),
+            submission_key_fingerprint: submissionKeyFingerprint,
             fingerprint,
             keycreationtime: key.getCreationTime(),
             status: 'pending',
@@ -301,8 +309,16 @@ async function submitKey(req, res) {
         });
 
         logger.info(`Key submission received for ${email}.`);
+        await logAuditEvent({
+            action: 'key_submitted',
+            email,
+            fingerprint: fingerprint.toLowerCase(),
+            domain,
+            actor: 'user',
+            ip: req.ip
+        });
 
-        // 4. Send Validation Email; roll back pending request if sending fails
+        // 5. Send Validation Email; roll back pending request if sending fails
         try {
             await sendValidationEmail(email, token, domain);
         } catch (mailErr) {
@@ -311,7 +327,7 @@ async function submitKey(req, res) {
             return res.status(502).send("Could not send validation email. Please try again later.");
         }
 
-        // 5. Success response
+        // 6. Success response
         return res.status(200).json({
             message: "Key submitted successfully. Please check your email for verification."
         });

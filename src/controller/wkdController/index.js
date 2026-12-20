@@ -9,13 +9,12 @@ import { Op } from 'sequelize';
 import config from '../../config.js';
 import { Keys } from '../../model/index.js';
 import { logger } from '../../service/logger.js';
+import { isAllowedDomain as isConfiguredDomain } from '../../service/domainService.js';
 
 const VALID_HASH = /^[a-zA-Z0-9]{1,64}$/;
 
 function isAllowedDomain(domain) {
-    if (typeof domain !== 'string') return false;
-    const normalized = domain.toLowerCase();
-    return (config.domains || []).some(allowed => String(allowed).toLowerCase() === normalized);
+    return isConfiguredDomain(domain);
 }
 
 /**

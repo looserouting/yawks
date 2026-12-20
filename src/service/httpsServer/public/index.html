@@ -3,135 +3,228 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YAWKS | Corporate PGP Manager</title>
-    <link rel="stylesheet" href="style.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="YAWKS – öffentliches OpenPGP-Schlüsselverzeichnis mit WKD-Unterstützung.">
+    <title>YAWKS | OpenPGP Key Directory</title>
+    <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-    <div class="container">
-        <div class="card">
-            <h1>YAWKS</h1>
-            <p class="subtitle">Secure Corporate PGP Key Management</p>
+    <a class="skip-link" href="#main">Zum Inhalt springen</a>
 
-            <div class="info-banner">
-                <div style="font-size: 1.5rem">🛡️</div>
-                <p>
-                    <strong>Datenschutz-Garantie:</strong> Alle Operationen finden lokal in Ihrem Browser statt. 
-                    Ihr privater Schlüssel wird niemals an den Server übertragen. Das Widerrufszertifikat wird mit dem öffentlichen Schlüssel des Servers verschlüsselt übermittelt.
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="#top" aria-label="YAWKS Startseite">
+                <span class="brand-mark" aria-hidden="true">Y</span>
+                <span class="brand-text">
+                    <strong>YAWKS</strong>
+                    <span>OpenPGP Key Directory</span>
+                </span>
+            </a>
+            <nav class="site-nav" aria-label="Hauptnavigation">
+                <a href="#searchSection">Suche</a>
+                <a href="#faq">FAQ</a>
+                <a href="#info">Info &amp; Download</a>
+            </nav>
+            <button type="button" class="theme-toggle" id="themeToggle" aria-label="Farbschema wechseln" aria-pressed="false">
+                <span aria-hidden="true" class="theme-icon">◐</span>
+                <span id="themeLabel">Dunkel</span>
+            </button>
+        </div>
+    </header>
+
+    <main id="main" class="page" tabindex="-1">
+        <section class="hero" id="top" aria-labelledby="heroTitle">
+            <div class="hero-copy">
+                <p class="eyebrow">Öffentliches Schlüsselverzeichnis</p>
+                <h1 id="heroTitle">OpenPGP-Schlüssel finden und importieren</h1>
+                <p class="lead">
+                    Durchsuchen Sie die veröffentlichten Schlüssel aller konfigurierten Domains nach E-Mail-Adresse,
+                    Name, Fingerprint oder Key-ID. Die Veröffentlichung erfolgt über die YAWKS Desktop-App; private
+                    Schlüssel und Passphrasen verlassen Ihr Gerät nie.
                 </p>
             </div>
+        </section>
 
-            <div class="tabs">
-                <button class="tab-btn active" id="tab-search" onclick="showTab('search')">Mitarbeiter Suche</button>
-                <button class="tab-btn" id="tab-generate" onclick="showTab('generate')">Neu Erstellen</button>
-            </div>
-
-            <div id="generateSection" style="display: none">
-                <form id="generateForm">
-                    <div class="form-group">
-                        <label for="name">Vollständiger Name</label>
-                        <input type="text" id="name" required placeholder="z.B. Max Mustermann">
-                    </div>
-                    <div class="form-group">
-                        <label for="email">Geschäftliche E-Mail</label>
-                        <input type="email" id="email" required placeholder="max@ihre-domain.de">
-                    </div>
-                    <div class="form-group">
-                        <label for="passphrase">Passphrase (Sicherheit für Ihren Key)</label>
-                        <input type="password" id="passphrase" placeholder="Optional, aber empfohlen">
-                    </div>
-                    <button type="submit" id="generateBtn">Schlüsselpaar erstellen & registrieren</button>
-                </form>
-            </div>
-
-            <div id="searchSection">
-                <div class="form-group">
-                    <label for="searchInput">E-Mail oder Fingerabdruck</label>
-                    <div style="display: flex; gap: 1rem">
-                        <input type="text" id="searchInput" placeholder="E-Mail oder Fingerabdruck..." style="flex: 1; padding: 18px 24px; font-size: 1.1rem;">
-                        <button id="searchBtn" class="btn btn-primary" style="width: auto; padding: 0 32px;">Suchen</button>
-                    </div>
-                </div>
-                <div id="searchResults" style="margin-top: 1rem">
-                    <!-- Results will be injected here -->
+        <section class="card search-card" id="searchSection" aria-labelledby="searchTitle">
+            <div class="section-heading">
+                <div>
+                    <h2 id="searchTitle">Schlüssel suchen</h2>
+                    <p class="muted">Mindestens 3 Zeichen. Es werden alle konfigurierten Domains durchsucht.</p>
                 </div>
             </div>
+            <form id="searchForm" class="search-form" role="search">
+                <label class="sr-only" for="searchInput">Suchbegriff</label>
+                <input
+                    type="search"
+                    id="searchInput"
+                    name="q"
+                    minlength="3"
+                    maxlength="254"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="z. B. max@example.com, Max Mustermann, Fingerprint oder Key-ID"
+                    required>
+                <button type="submit" class="btn btn-primary" id="searchButton">Suchen</button>
+            </form>
+            <p class="form-status" id="searchStatus" role="status" aria-live="polite"></p>
+        </section>
 
-            <div id="adminSection" style="display: none">
-                <div class="form-group">
-                    <label for="adminKey">Admin API Key</label>
-                    <input type="password" id="adminKey" placeholder="Geben Sie den Admin-Key ein">
+        <section id="resultsSection" class="section" hidden aria-labelledby="resultsTitle">
+            <div class="section-heading">
+                <h2 id="resultsTitle">Suchergebnisse</h2>
+                <button type="button" class="btn btn-ghost" id="clearSearchBtn">Suche zurücksetzen</button>
+            </div>
+            <div id="searchResults" class="card-grid" aria-live="polite"></div>
+        </section>
+
+        <section id="detailSection" class="section" hidden aria-labelledby="detailTitle">
+            <div class="section-heading">
+                <h2 id="detailTitle">Schlüsseldetails</h2>
+                <button type="button" class="btn btn-ghost" id="backToSearchBtn">Zurück zur Suche</button>
+            </div>
+            <p class="form-status" id="detailStatus" role="status" aria-live="polite"></p>
+            <div id="detailContent" class="detail-layout"></div>
+        </section>
+
+        <section id="faq" class="section card" aria-labelledby="faqTitle">
+            <div class="section-heading">
+                <div>
+                    <h2 id="faqTitle">Häufige Fragen</h2>
+                    <p class="muted">Kurz erklärt: WKD, Passphrase, Ablauf, Widerruf und Schlüsselverlust.</p>
                 </div>
-                <div id="adminControls" style="margin-top: 2rem">
-                    <h4>Schlüssel verwalten (Widerruf)</h4>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Der Widerruf verwendet das beim Erstellen verschlüsselt hinterlegte Widerrufszertifikat. Der Server entschlüsselt es mit seinem konfigurierten Schlüssel.
+            </div>
+            <div class="faq-list">
+                <details>
+                    <summary>Was ist WKD und wie importiere ich einen Schlüssel?</summary>
+                    <p>
+                        WKD (Web Key Directory) ist ein standardisiertes Verfahren, mit dem PGP-fähige Mailprogramme
+                        öffentliche Schlüssel automatisch anhand der E-Mail-Adresse finden. Die WKD-URL jedes
+                        Schlüssels wird auf der Detailseite angezeigt. Alternativ laden Sie den öffentlichen
+                        Schlüssel als <code>.asc</code>-Datei herunter und importieren Sie ihn in GnuPG:
                     </p>
-                    <div class="form-group" style="margin-top: 1rem">
-                        <label for="revokeEmail">E-Mail des zu widerrufenden Nutzers</label>
-                        <input type="email" id="revokeEmail" placeholder="kollege@domain.de">
+                    <pre><code>gpg --import yawks-key.asc
+gpg --locate-keys name@example.com</code></pre>
+                    <p>
+                        Viele Mailprogramme (z. B. Thunderbird mit OpenPGP-Unterstützung) können WKD direkt nutzen
+                        und Schlüssel automatisch abrufen.
+                    </p>
+                </details>
+                <details>
+                    <summary>Wo liegen meine privaten Schlüssel und die Passphrase?</summary>
+                    <p>
+                        Private Schlüssel werden ausschließlich lokal in der YAWKS Desktop-App erzeugt und
+                        verschlüsselt gespeichert. Sie werden niemals an den Server übertragen. Auch die Passphrase
+                        wird nicht gespeichert und nicht an den Server gesendet. Der Server erhält nur den
+                        öffentlichen Schlüssel, einen Besitznachweis und ein mit dem Server-Schlüssel verschlüsseltes
+                        Widerrufszertifikat.
+                    </p>
+                </details>
+                <details>
+                    <summary>Warum läuft ein Schlüssel ab und wie verlängere ich ihn?</summary>
+                    <p>
+                        Schlüssel müssen ein Ablaufdatum haben, das höchstens
+                        <span id="faqMaxValidity">365</span> Tage in der Zukunft liegt. Vor Ablauf können Sie das
+                        Ablaufdatum in der Desktop-App verlängern. Dabei bleiben Fingerprint und Schlüsselmaterial
+                        unverändert. Abgelaufene Schlüssel werden hier entsprechend gekennzeichnet und können
+                        ebenfalls verlängert werden, solange sie nicht widerrufen wurden.
+                    </p>
+                </details>
+                <details>
+                    <summary>Wie widerrufe ich einen Schlüssel?</summary>
+                    <p>
+                        In der Desktop-App stehen zwei Wege bereit: der sofortige Widerruf mit dem lokal
+                        gespeicherten Widerrufszertifikat und die E-Mail-Wiederherstellung über das auf dem Server
+                        hinterlegte, verschlüsselte Widerrufszertifikat. Bei der E-Mail-Wiederherstellung sendet der
+                        Server einen Bestätigungslink an die hinterlegte Adresse. Erst nach ausdrücklicher
+                        Bestätigung wird der Schlüssel widerrufen. Widerrufene Schlüssel bleiben über WKD abrufbar,
+                        damit Mailprogramme den Widerruf erkennen, erscheinen aber nicht mehr in der Suche.
+                    </p>
+                </details>
+                <details>
+                    <summary>Was passiert, wenn ich meinen privaten Schlüssel verliere?</summary>
+                    <p>
+                        Mit dem E-Mail-Widerruf über die Desktop-App können Sie einen veröffentlichten Schlüssel
+                        auch ohne lokalen privaten Schlüssel widerrufen, solange das verschlüsselte
+                        Widerrufszertifikat auf dem Server hinterlegt ist. Bewahren Sie zusätzlich ein Backup Ihrer
+                        Desktop-Schlüssel und der Passphrase sicher auf.
+                    </p>
+                </details>
+                <details>
+                    <summary>Wo bekomme ich die Desktop-App?</summary>
+                    <p>
+                        Die Downloads für Linux, Windows und macOS finden Sie im Bereich
+                        <a href="#info">Info &amp; Download</a>. Die Builds sind derzeit nicht signiert; das
+                        Betriebssystem kann beim ersten Start eine Sicherheitswarnung anzeigen. Prüfen Sie die
+                        angegebene SHA-256-Prüfsumme.
+                    </p>
+                </details>
+            </div>
+        </section>
+
+        <section id="info" class="section card" aria-labelledby="infoTitle">
+            <div class="section-heading">
+                <div>
+                    <h2 id="infoTitle">Server-Info &amp; Desktop-Downloads</h2>
+                    <p class="muted">Konfiguration, Vertrauensanker und Downloads der YAWKS Desktop-App.</p>
+                </div>
+            </div>
+
+            <p class="form-status" id="infoStatus" role="status" aria-live="polite"></p>
+
+            <div class="info-grid">
+                <div class="info-block">
+                    <h3>Server-Schlüssel (Fingerprint)</h3>
+                    <p class="muted">
+                        Mit diesem Schlüssel werden Widerrufszertifikate verschlüsselt, bevor sie an den Server
+                        übermittelt werden.
+                    </p>
+                    <div class="code-row">
+                        <code id="serverFingerprint" class="fingerprint">Lade …</code>
+                        <button type="button" class="btn btn-small" id="copyServerFingerprint" hidden>Kopieren</button>
                     </div>
-                    <button id="revokeBtn" class="btn btn-primary" style="background: var(--error)">Key offiziell widerrufen</button>
+                </div>
+
+                <div class="info-block">
+                    <h3>Richtlinie</h3>
+                    <p>
+                        Maximale Schlüsselgültigkeit:
+                        <strong id="maxValidity">–</strong> Tage. Neue Schlüssel benötigen ein Ablaufdatum
+                        innerhalb dieses Zeitraums.
+                    </p>
+                </div>
+
+                <div class="info-block full">
+                    <h3>Domains &amp; WKD-Endpunkte</h3>
+                    <div id="domainsList" class="domain-list"></div>
+                </div>
+
+                <div class="info-block full">
+                    <h3>Desktop-App herunterladen</h3>
+                    <p class="muted">
+                        Erzeugt und verwaltet Ihre Schlüssel lokal. Private Schlüssel verlassen die App nicht.
+                    </p>
+                    <p class="notice" id="unsignedNotice">
+                        Hinweis: Die Desktop-Builds sind derzeit <strong>nicht signiert</strong>. Windows
+                        SmartScreen bzw. macOS Gatekeeper können beim ersten Start warnen. Bitte vergleichen Sie vor
+                        der Installation die angezeigte SHA-256-Prüfsumme.
+                    </p>
+                    <div id="downloadList" class="download-list"></div>
                 </div>
             </div>
+        </section>
+    </main>
 
-            <div id="infoSection" style="display: none">
-                <h4>System-Konfiguration</h4>
-                <div class="key-box" style="margin-top: 1rem">
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px;">YAWKS Server Key (Fingerprint)</div>
-                    <code id="infoServerKey" style="word-break: break-all; color: var(--primary-color)"></code>
-                </div>
-                <div class="key-box" style="margin-top: 1rem">
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px;">Unterstützte Domains</div>
-                    <div id="infoDomains" style="font-weight: 600"></div>
-                </div>
-                <div style="margin-top: 2rem">
-                    <a href="#" id="policyLink" target="_blank" class="btn" style="width: auto; padding: 8px 16px;">WKD Policy Datei öffnen</a>
-                </div>
-            </div>
-
-            <div class="spinner" id="spinner"></div>
-
-            <div class="results" id="results">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                    <h3 style="margin:0">Ihre Schlüssel</h3>
-                    <div class="status-badge active">Lokal erstellt</div>
-                </div>
-                
-                <div class="key-box">
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">Öffentlicher Schlüssel</div>
-                    <pre id="pubKeyDisplay"></pre>
-                    <button class="copy-btn" onclick="copyToClipboard('pubKeyDisplay')">Kopieren</button>
-                </div>
-
-                <div class="key-box" id="privKeyBox">
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">Privater Schlüssel (Nur lokal sichtbar!)</div>
-                    <pre id="privKeyDisplay"></pre>
-                    <button class="copy-btn" onclick="copyToClipboard('privKeyDisplay')">Kopieren</button>
-                </div>
-
-                <div style="margin-top: 30px; text-align: center;">
-                    <p id="submitStatus" style="font-size: 0.875rem; color: var(--text-muted);"></p>
-                    <button onclick="location.reload()" style="background:transparent; border:1px solid var(--primary-color); color:var(--primary-color); width:auto; padding:8px 24px;">Neustart</button>
-                </div>
-            </div>
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <span>YAWKS – Web Key Directory &amp; OpenPGP-Schlüsselverwaltung</span>
+            <a href="#top">Nach oben</a>
         </div>
+    </footer>
 
-        <div style="margin-top: 20px; display: flex; justify-content: space-between; padding: 0 20px;">
-            <div style="font-size: 0.75rem; color: var(--text-muted);">
-                Server Key ID: <span id="serverKeyId">Lade...</span>
-            </div>
-            <div style="font-size: 0.75rem; color: var(--text-muted);">
-                Domain: <span id="currentDomain">-</span>
-            </div>
-        </div>
-    </div>
+    <noscript>
+        <p class="noscript">Bitte aktivieren Sie JavaScript, um die Schlüsselsuche und Details anzuzeigen.</p>
+    </noscript>
 
-    <button class="help-btn" onclick="showTab('info')" title="WKD Status">?</button>
-
-    <script src="openpgp.min.js"></script>
-    <script src="app.js"></script>
+    <script src="/app.js"></script>
 </body>
 </html>

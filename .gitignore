@@ -1,7 +1,12 @@
 misc/
+node_modules/
 src/config.js
-package-lock.json
-node_modules
 db.sqlite
+db.sqlite-*
+yawks.log
+*.log
 submission.key
-submission.key.pub
+submission.key.*
+wkd_data/
+coverage/
+desktop/dist/

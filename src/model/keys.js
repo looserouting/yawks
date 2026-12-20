@@ -27,6 +27,10 @@ const defineKeys = (sequelize) => {
             type: DataTypes.TEXT,
             allowNull: true
         },
+        submission_key_fingerprint: {
+            type: DataTypes.STRING,
+            allowNull: true
+        },
         status: {
             type: DataTypes.ENUM('pending', 'published', 'revoked'),
             allowNull: false,
@@ -36,9 +40,17 @@ const defineKeys = (sequelize) => {
             type: DataTypes.STRING,
             allowNull: false
         },
+        user_ids: {
+            type: DataTypes.TEXT,
+            allowNull: true
+        },
         keycreationtime: {
             type: DataTypes.DATE,
             allowNull: false
+        },
+        key_expires_at: {
+            type: DataTypes.DATE,
+            allowNull: true
         },
         activation_date: {
             type: DataTypes.DATE,
@@ -88,6 +100,10 @@ const defineKeys = (sequelize) => {
             type: DataTypes.TEXT,
             allowNull: true
         },
+        submission_key_fingerprint: {
+            type: DataTypes.STRING,
+            allowNull: true
+        },
         fingerprint: {
             type: DataTypes.STRING,
             allowNull: false
@@ -111,7 +127,116 @@ const defineKeys = (sequelize) => {
         }
     });
 
-    return { Keys, Request };
+    // Permanent tombstones: revoked fingerprints must never be republished,
+    // even after a replacement key overwrote the address's Keys row.
+    const RevokedKeys = sequelize.define('RevokedKeys', {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true
+        },
+        fingerprint: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        email: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        domain: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        revoked_at: {
+            type: DataTypes.DATE,
+            allowNull: false
+        }
+    }, {
+        indexes: [
+            {
+                unique: true,
+                fields: ['fingerprint']
+            }
+        ]
+    });
+
+    // Short-lived, single-use tokens for email-confirmed self-revocation.
+    // Only the SHA-256 hash of the token is stored.
+    const RevocationRequests = sequelize.define('RevocationRequest', {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true
+        },
+        token_hash: {
+            type: DataTypes.STRING(64),
+            allowNull: false,
+            unique: true
+        },
+        email: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        domain: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        fingerprint: {
+            type: DataTypes.STRING,
+            allowNull: false
+        },
+        status: {
+            type: DataTypes.ENUM('pending', 'used', 'expired'),
+            allowNull: false,
+            defaultValue: 'pending'
+        },
+        expires_at: {
+            type: DataTypes.DATE,
+            allowNull: false
+        },
+        processed_at: {
+            type: DataTypes.DATE,
+            allowNull: true
+        }
+    });
+
+    const AuditEvent = sequelize.define('AuditEvent', {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true
+        },
+        action: {
+            type: DataTypes.STRING(64),
+            allowNull: false
+        },
+        email: {
+            type: DataTypes.STRING,
+            allowNull: true
+        },
+        fingerprint: {
+            type: DataTypes.STRING,
+            allowNull: true
+        },
+        domain: {
+            type: DataTypes.STRING,
+            allowNull: true
+        },
+        actor: {
+            type: DataTypes.STRING(32),
+            allowNull: true
+        },
+        ip: {
+            type: DataTypes.STRING(64),
+            allowNull: true
+        },
+        details: {
+            type: DataTypes.TEXT,
+            allowNull: true
+        }
+    });
+
+    return { Keys, Request, RevokedKeys, RevocationRequests, AuditEvent };
 };
 
 export default defineKeys;
